@@ -11,7 +11,7 @@
 #include "qos.h"
 #include "mirror.h"
 #include "mac.h"
-#include "rtl-otto.h"
+#include "otto_dsa.h"
 #include "stats.h"
 #include "vlan.h"
 #include "stp.h"
@@ -44,7 +44,7 @@ static u64 rtl839x_read_debug_matrix(struct otto_dsa_priv *priv, int port)
 	return ((u64)v[0] << 32) | v[1];
 }
 
-void rtldsa_839x_print_matrix(struct otto_dsa_priv *priv)
+static void rtldsa_839x_print_matrix(struct otto_dsa_priv *priv)
 {
 	for (int i = 0; i < 52; i += 4)
 		pr_debug("> %16llx %16llx %16llx %16llx\n",
@@ -170,6 +170,7 @@ const struct rtldsa_config rtldsa_839x_cfg = {
 	.vlan_set_egr_filter = otto_vlan_839x_set_egr_filter,
 	.enable_learning = otto_l2_839x_enable_learning,
 	.set_l2_new_sa_trap = otto_l2_839x_set_port_new_sa_trap,
+	.l2_set_uc_lm_act = otto_l2_839x_set_uc_lm_act,
 	.enable_flood = otto_l2_839x_enable_flood,
 	.enable_mcast_flood = otto_l2_839x_enable_mcast_flood,
 	.enable_bcast_flood = otto_l2_839x_enable_bcast_flood,
