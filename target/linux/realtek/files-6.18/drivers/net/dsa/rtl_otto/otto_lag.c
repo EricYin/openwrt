@@ -245,7 +245,7 @@ static void otto_lag_mc_primary_move(struct otto_dsa_priv *priv, int old, int ne
 {
 	unsigned int i;
 
-	for_each_set_bit(i, priv->mc_group_bm, MC_PMASK_FRONT_PORTS_IDX) {
+	for_each_set_bit(i, priv->mc_group_bm, MC_PMASK_GROUPS) {
 		u64 pmask = priv->r->l2_read_mcast_pmask(i);
 
 		if (!(pmask & BIT_ULL(old)))
@@ -260,7 +260,7 @@ static void otto_lag_mc_del_forget(struct otto_dsa_priv *priv, int port)
 {
 	unsigned int i;
 
-	for_each_set_bit(i, priv->mc_group_bm, MC_PMASK_FRONT_PORTS_IDX)
+	for_each_set_bit(i, priv->mc_group_bm, MC_PMASK_GROUPS)
 		priv->mc_lag_del[i] &= ~BIT_ULL(port);
 }
 
@@ -729,8 +729,7 @@ int otto_lag_93xx_set_port_members(struct otto_dsa_priv *priv, int group,
 
 	affected = old_members | priv->lags_port_members[group];
 
-	bitmap_clear(affected_members, 0, ARRAY_SIZE(priv->ports));
-	bitmap_from_arr64(affected_members, &affected, BITS_PER_TYPE(affected));
+	bitmap_from_arr64(affected_members, &affected, ARRAY_SIZE(priv->ports));
 
 	valid_group = __sw_hweight64(priv->lags_port_members[group]);
 
