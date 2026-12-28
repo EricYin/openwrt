@@ -8,6 +8,7 @@
 #define _OTTO_L3_H
 
 #include <linux/bitmap.h>
+#include <linux/hashtable.h>
 #include <net/inet_dscp.h>
 
 #include "otto_dsa.h"
@@ -105,6 +106,7 @@ struct otto_l3_route {
 	struct list_head srcs;		/* source-specific routes a trap row stands for */
 	bool srcs_incomplete;		/* a source could not be tracked */
 	struct list_head list;		/* all routes, for every lookup */
+	struct hlist_node gw_node;	/* in gw_routes */
 	u32 tb_id;			/* routing table the route came from */
 	int switch_mac_id;		/* Switch MAC entry it routes with, RTL839x */
 	u64 switch_mac;			/* MAC of its device, which that entry holds */
@@ -192,6 +194,22 @@ struct otto_l3_config {
 	void (*dbgfs_init)(struct otto_l3_ctrl *ctrl);
 	/* Print the router MAC table as the hardware holds it */
 	int (*router_mac_dump)(struct otto_l3_ctrl *ctrl, struct seq_file *s);
+	/* What otto_l3_mode_set() needs to turn ordinary hardware routing off
+	 * and on. A family without them always routes in hardware.
+	 *
+	 * offload_suspend() sends every packet that would be routed to the CPU,
+	 * by whatever means the family has, while the routes are rebuilt, and
+	 * offload_resume() undoes that. They set and clear offload_suspended.
+	 * Suspending again after an error is allowed.
+	 */
+	int (*offload_suspend)(struct otto_l3_ctrl *ctrl);
+	int (*offload_resume)(struct otto_l3_ctrl *ctrl);
+	/* Empty the route tables */
+	int (*routes_clear)(struct otto_l3_ctrl *ctrl);
+	/* Write the next hop CPU_NH_ID, which sends packets to the CPU. A family
+	 * whose route_write needs no such next hop leaves it out.
+	 */
+	int (*cpu_nh_setup)(struct otto_l3_ctrl *ctrl);
 };
 
 /* A VID the tag gate lets through from some ports, only tagged or all frames */
@@ -206,6 +224,7 @@ struct otto_l3_ctrl {
 	struct device *dev;
 	struct otto_dsa_priv *priv;
 	struct notifier_block fib_nb;
+	struct task_struct *fib_dump_task;	/* in register_fib_notifier() */
 	struct notifier_block ne_nb;
 	struct notifier_block nd_nb;
 	struct notifier_block inet6addr_nb;	/* addresses come and go: disable_ipv6 */
@@ -240,6 +259,7 @@ struct otto_l3_ctrl {
 	u64 gate_tag_ports;	/* ports it traps the other tagged frames of */
 	u64 gate_any_ports;	/* ports it traps the other frames of */
 	struct list_head routes_list;
+	DECLARE_HASHTABLE(gw_routes, 8);	/* routes by type, gateway and its device */
 	struct list_head rmac_devs;	/* devices router MACs follow */
 	DECLARE_BITMAP(route_use_bm, MAX_ROUTES);
 	DECLARE_BITMAP(host_route_use_bm, MAX_HOST_ROUTES);
@@ -261,7 +281,13 @@ struct otto_l3_ctrl {
 	bool v6_sysctl_off;
 	struct socket *netconf_sock;	/* tells of netconf changes */
 	struct work_struct fwd_work;	/* reads the forwarding sysctls again */
+	bool route_offload;	/* requested: ordinary routes forward in hardware */
 	bool fasttrack;	/* only flowtable rules may forward in hardware */
+	bool devlink_registered;
+	bool cpu_nh_reserved;	/* routes may name CPU_NH_ID */
+	bool offload_suspended;	/* routed packets trap until a mode change completes */
+	bool offload_unknown;	/* trapping them failed: some may still forward in hardware */
+	u32 suspended_router_macs[MAX_ROUTER_MACS][7];	/* entries to resume with */
 	/* Shared FIB/flow resources. Lock order: RTNL -> resources -> registers. */
 	struct mutex resource_lock;
 	struct mutex *lock; /* protect register access */
@@ -273,6 +299,9 @@ void otto_l3_fast_aged(struct otto_dsa_priv *priv);
 void otto_l3_port_changed(struct otto_dsa_priv *priv, int port);
 void otto_l3_bridge_changed(struct otto_dsa_priv *priv);
 void otto_l3_isolation_changed(struct otto_dsa_priv *priv);
+int otto_l3_devlink_register(struct otto_dsa_priv *priv);
+int otto_l3_devlink_param_get(struct dsa_switch *ds, u32 id, struct devlink_param_gset_ctx *ctx);
+int otto_l3_devlink_param_set(struct dsa_switch *ds, u32 id, struct devlink_param_gset_ctx *ctx);
 /* Get requires RTNL. Put needs no RTNL; remove the PIE rule before calling it. */
 int otto_l3_flow_nexthop_get(struct otto_dsa_priv *priv, struct otto_l3_nexthop *nh,
 			     u64 smac, u64 dmac, u16 vlan, int port);
